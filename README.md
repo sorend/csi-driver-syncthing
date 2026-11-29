@@ -35,6 +35,14 @@ spec:
 
 Optional StorageClass parameters are `initialSync` (`wait` or `none`) and `replicaRetention`. Requested capacity is advisory; the driver does not enforce disk quotas.
 
+### External Syncthing instances
+
+Register an external instance once with a `SyncthingPeer` and an API-key Secret in the driver's namespace. A StorageClass can then create new externally replicated volumes (`externalMode: managed`) or import an existing folder (`externalMode: existing`) selected by the PVC annotation `syncthing-storage.sorend.github.com/external-folder-id`.
+
+External volumes require explicit `syncMode: bidirectional` and initial synchronization. Imported files can be edited and deleted normally; deleting a volume never removes an imported external folder's Syncthing registration. External content reclamation is separately controlled by `externalReclaimPolicy: Retain` (default) or `Delete`.
+
+See [external peer setup, authentication, imports, and recovery](docs/external-peers.md) for complete examples and deletion semantics.
+
 ## Use
 
 Mount the claim in a single-writer workload:
@@ -66,7 +74,7 @@ kubectl get syncthingnodes
 kubectl get syncthingvolumes
 ```
 
-Syncthing maintains a separate local copy on each participating node. Changes replicate asynchronously; writes are not synchronously durable on other nodes. `ReadWriteMany`, block volumes, snapshots, expansion, and external backup integration are not supported.
+Syncthing maintains a separate local copy on each participating node. Changes replicate asynchronously; writes are not synchronously durable on other nodes. `ReadWriteMany`, block volumes, snapshots, expansion, and backup/versioning orchestration are not supported. External replication alone is not a backup: deletions propagate too.
 
 ## Example
 
