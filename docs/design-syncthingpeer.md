@@ -4,6 +4,8 @@
 **Audience:** CSI driver and operator implementers  
 **Scope:** Represent off-cluster Syncthing instances as managed, durable replicas in the driver's replication topology.
 
+The first implementation is documented in [external-peers.md](external-peers.md). It keeps worker `desiredReplicas` backward-compatible and records persistent external membership separately in `spec.external`. It supports both managed allocation and existing-folder import. For imported folders, file contents may be deleted, but the external Syncthing folder registration must remain. Typed replica references and replica-count policy below remain future proposals.
+
 ## Summary
 
 Add a cluster-scoped `SyncthingPeer` resource for a Syncthing instance that is not running on a Kubernetes worker. A peer can participate in selected volume folders, contribute to their replica target, and retain data while no Kubernetes workload is using the volume. Kubernetes worker replicas remain local mount targets; a `SyncthingPeer` is a replication backend and is never itself a CSI mount target.

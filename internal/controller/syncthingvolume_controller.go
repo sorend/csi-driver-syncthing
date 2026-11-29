@@ -48,6 +48,9 @@ func (r *SyncthingVolumeReconciler) Reconcile(ctx context.Context, req reconcile
 		if !replicasRemoved(volume.Status.Replicas) {
 			return reconcile.Result{RequeueAfter: 10 * time.Second}, nil
 		}
+		if volume.Spec.External != nil && (volume.Status.External == nil || !volume.Status.External.CleanupComplete) {
+			return reconcile.Result{RequeueAfter: 10 * time.Second}, nil
+		}
 		if !controllerutil.ContainsFinalizer(volume, storagev1alpha1.VolumeProtectionFinalizer) {
 			return reconcile.Result{}, nil
 		}

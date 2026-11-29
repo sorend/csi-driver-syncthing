@@ -21,11 +21,12 @@ import (
 )
 
 func main() {
-	var metricsAddr, probeAddr, controllerEndpoint string
+	var metricsAddr, probeAddr, controllerEndpoint, peerNamespace string
 	var leaderElection bool
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metrics endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&leaderElection, "leader-elect", false, "Enable leader election for controller manager.")
+	flag.StringVar(&peerNamespace, "peer-namespace", os.Getenv("POD_NAMESPACE"), "Namespace containing external peer credential Secrets.")
 	defaultEndpoint := "unix:///csi/csi.sock"
 	if endpoint := os.Getenv("CSI_ENDPOINT"); endpoint != "" {
 		if endpoint[0] == '/' {
@@ -59,6 +60,9 @@ func main() {
 	if err := (&controller.SyncthingNodeReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		os.Exit(1)
 	}
+	if err := (&controller.SyncthingPeerReconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: peerNamespace}).SetupWithManager(mgr); err != nil {
+		os.Exit(1)
+	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		os.Exit(1)
 	}
@@ -68,7 +72,7 @@ func main() {
 	signalContext := ctrl.SetupSignalHandler()
 	go func() {
 		err := csiserver.Serve(signalContext, controllerEndpoint, func(server *grpc.Server) {
-			csiapi.RegisterControllerServer(server, &csiserver.Controller{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Poll: 2 * time.Second})
+			csiapi.RegisterControllerServer(server, &csiserver.Controller{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Poll: 2 * time.Second, PeerNamespace: peerNamespace})
 		})
 		if signalContext.Err() != nil {
 			return

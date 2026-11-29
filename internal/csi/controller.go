@@ -23,9 +23,10 @@ import (
 
 type Controller struct {
 	csi.UnimplementedControllerServer
-	Client client.Client
-	Reader client.Reader
-	Poll   time.Duration
+	Client        client.Client
+	Reader        client.Reader
+	Poll          time.Duration
+	PeerNamespace string
 }
 
 func (s *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequest) (*csi.CreateVolumeResponse, error) {
@@ -44,6 +45,11 @@ func (s *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequ
 	for _, key := range []string{"backupClass", "backupPolicy"} {
 		if req.GetParameters()[key] != "" {
 			return nil, status.Errorf(codes.InvalidArgument, "StorageClass parameter %q is not supported", key)
+		}
+	}
+	for _, key := range []string{"externalPeer", "externalMode", "syncMode", "externalReclaimPolicy"} {
+		if req.GetParameters()[key] != "" {
+			return s.createExternalVolume(ctx, req)
 		}
 	}
 	name := safeVolumeName(req.GetName())
@@ -230,7 +236,7 @@ func (s *Controller) ControllerPublishVolume(ctx context.Context, req *csi.Contr
 	if len(node.Spec.Addresses) == 0 {
 		return nil, status.Errorf(codes.Unavailable, "SyncthingNode %q has no peer address", req.GetNodeId())
 	}
-	if volume.Spec.InitialSync.Policy != "none" {
+	if volume.Spec.External == nil && volume.Spec.InitialSync.Policy != "none" {
 		priorData := false
 		for _, replica := range volume.Status.Replicas {
 			if replica.NodeName != req.GetNodeId() && replica.State != "Absent" && replica.State != "Cached" {
@@ -277,7 +283,7 @@ func (s *Controller) ControllerPublishVolume(ctx context.Context, req *csi.Contr
 			return nil, status.Error(codes.Aborted, "volume is being deleted")
 		}
 		for _, replica := range current.Status.Replicas {
-			if replica.NodeName == req.GetNodeId() && (replica.State == "Ready" || (current.Spec.InitialSync.Policy == "none" && replica.State != "Absent")) {
+			if replica.NodeName == req.GetNodeId() && (current.Spec.External == nil || externalConfigured(current, req.GetNodeId())) && (replica.State == "Ready" || (current.Spec.InitialSync.Policy == "none" && replica.State != "Absent")) {
 				return &csi.ControllerPublishVolumeResponse{PublishContext: map[string]string{"nodeName": req.GetNodeId()}}, nil
 			}
 		}
@@ -427,7 +433,7 @@ func (s *Controller) updateVolume(ctx context.Context, name string, mutate func(
 		if err != nil || !changed {
 			return err
 		}
-		patch := client.MergeFrom(base)
+		patch := client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})
 		if err := s.Client.Patch(ctx, volume, patch); err != nil {
 			return err
 		}

@@ -21,6 +21,15 @@ type SyncthingVolumeSpec struct {
 	DesiredReplicas []DesiredReplica  `json:"desiredReplicas,omitempty"`
 	InitialSync     InitialSyncPolicy `json:"initialSync,omitempty"`
 	Retention       *ReplicaRetention `json:"retention,omitempty"`
+	External        *ExternalVolume   `json:"external,omitempty"`
+}
+
+// ExternalVolume is persistent membership, independent of worker attachment.
+type ExternalVolume struct {
+	PeerName      string `json:"peerName"`
+	DeviceID      string `json:"deviceID"`
+	Mode          string `json:"mode"`
+	ReclaimPolicy string `json:"reclaimPolicy"`
 }
 
 type DesiredReplica struct {
@@ -37,10 +46,29 @@ type ReplicaRetention struct {
 }
 
 type SyncthingVolumeStatus struct {
-	Phase              string             `json:"phase,omitempty"`
-	ObservedGeneration int64              `json:"observedGeneration,omitempty"`
-	Replicas           []ReplicaStatus    `json:"replicas,omitempty"`
-	Conditions         []metav1.Condition `json:"conditions,omitempty"`
+	Phase              string                 `json:"phase,omitempty"`
+	ObservedGeneration int64                  `json:"observedGeneration,omitempty"`
+	Replicas           []ReplicaStatus        `json:"replicas,omitempty"`
+	Conditions         []metav1.Condition     `json:"conditions,omitempty"`
+	External           *ExternalReplicaStatus `json:"external,omitempty"`
+}
+
+type ExternalReplicaStatus struct {
+	Configured         bool                     `json:"configured,omitempty"`
+	ObservedGeneration int64                    `json:"observedGeneration,omitempty"`
+	LastSeen           *metav1.Time             `json:"lastSeen,omitempty"`
+	Reason             string                   `json:"reason,omitempty"`
+	OwnedDeviceIDs     []string                 `json:"ownedDeviceIDs,omitempty"`
+	NodeCompletions    []ExternalNodeCompletion `json:"nodeCompletions,omitempty"`
+	CleanupNode        string                   `json:"cleanupNode,omitempty"`
+	ContentsDeleted    bool                     `json:"contentsDeleted,omitempty"`
+	CleanupComplete    bool                     `json:"cleanupComplete,omitempty"`
+}
+
+type ExternalNodeCompletion struct {
+	NodeName string `json:"nodeName"`
+	Ready    bool   `json:"ready,omitempty"`
+	Sequence int64  `json:"sequence,omitempty"`
 }
 
 type ReplicaStatus struct {
@@ -52,6 +80,8 @@ type ReplicaStatus struct {
 	Connected          bool         `json:"connected,omitempty"`
 	ConfiguredRevision string       `json:"configuredRevision,omitempty"`
 	LastTransitionTime *metav1.Time `json:"lastTransitionTime,omitempty"`
+	Purged             bool         `json:"purged,omitempty"`
+	PurgeSequence      int64        `json:"purgeSequence,omitempty"`
 }
 
 // SyncthingVolumeList contains SyncthingVolume objects.

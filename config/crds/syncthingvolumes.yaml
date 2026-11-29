@@ -25,9 +25,37 @@ spec:
             spec:
               type: object
               required: [volumeHandle, folderID]
+              x-kubernetes-validations:
+                - rule: has(self.external) == has(oldSelf.external)
+                  message: external membership cannot be added or removed after creation
+                - rule: '!has(self.external) || (has(self.initialSync) && self.initialSync.policy == "wait")'
+                  message: external volumes require initialSync wait
               properties:
-                volumeHandle: {type: string}
-                folderID: {type: string}
+                volumeHandle:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: volumeHandle is immutable
+                folderID:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: folderID is immutable
+                external:
+                  type: object
+                  required: [peerName, deviceID, mode, reclaimPolicy]
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: external source and reclaim policy are immutable
+                  properties:
+                    peerName: {type: string, minLength: 1, maxLength: 253}
+                    deviceID: {type: string, minLength: 1, maxLength: 63}
+                    mode: {type: string, enum: [managed, existing], maxLength: 8}
+                    reclaimPolicy: {type: string, enum: [Retain, Delete], maxLength: 6}
                 desiredReplicas:
                   type: array
                   items:
@@ -49,6 +77,28 @@ spec:
               properties:
                 phase: {type: string}
                 observedGeneration: {type: integer, format: int64}
+                external:
+                  type: object
+                  properties:
+                    configured: {type: boolean}
+                    observedGeneration: {type: integer, format: int64}
+                    lastSeen: {type: string, format: date-time}
+                    reason: {type: string}
+                    ownedDeviceIDs:
+                      type: array
+                      items: {type: string}
+                    nodeCompletions:
+                      type: array
+                      items:
+                        type: object
+                        required: [nodeName]
+                        properties:
+                          nodeName: {type: string}
+                          ready: {type: boolean}
+                          sequence: {type: integer, format: int64}
+                    cleanupNode: {type: string}
+                    contentsDeleted: {type: boolean}
+                    cleanupComplete: {type: boolean}
                 replicas:
                   type: array
                   items:
@@ -63,6 +113,8 @@ spec:
                       connected: {type: boolean}
                       configuredRevision: {type: string}
                       lastTransitionTime: {type: string, format: date-time}
+                      purged: {type: boolean}
+                      purgeSequence: {type: integer, format: int64}
                 conditions:
                   type: array
                   items:

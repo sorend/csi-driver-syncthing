@@ -4,6 +4,21 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CLUSTER_NAME="${KIND_CLUSTER_NAME:-csi-sanity}"
 IMAGE="csi-driver-syncthing:csi-sanity"
+ARTIFACTS_DIR="$ROOT_DIR/artifacts/csi-sanity"
+
+collect_diagnostics() {
+  local result=$?
+  if (( result != 0 )); then
+    mkdir -p "$ARTIFACTS_DIR"
+    kubectl --context "kind-${CLUSTER_NAME}" get pods -A -o wide >"$ARTIFACTS_DIR/pods.txt" 2>&1 || true
+    kubectl --context "kind-${CLUSTER_NAME}" describe pods -n csi-syncthing >"$ARTIFACTS_DIR/pod-descriptions.txt" 2>&1 || true
+    kubectl --context "kind-${CLUSTER_NAME}" get events -A --sort-by=.metadata.creationTimestamp >"$ARTIFACTS_DIR/events.txt" 2>&1 || true
+    kubectl --context "kind-${CLUSTER_NAME}" logs -n csi-syncthing -l app.kubernetes.io/name=csi-driver-syncthing-csi-controller --all-containers --prefix >"$ARTIFACTS_DIR/controller-logs.txt" 2>&1 || true
+    kubectl --context "kind-${CLUSTER_NAME}" logs -n csi-syncthing -l app.kubernetes.io/name=csi-driver-syncthing-node --all-containers --prefix >"$ARTIFACTS_DIR/node-logs.txt" 2>&1 || true
+  fi
+  return "$result"
+}
+trap collect_diagnostics EXIT
 
 if ! kind get clusters | grep -Fxq "$CLUSTER_NAME"; then
   kind create cluster --name "$CLUSTER_NAME" --config "$ROOT_DIR/integration-tests/csi-sanity/kind.yaml" --wait 3m
@@ -26,6 +41,12 @@ helm upgrade --install csi-driver-syncthing "$ROOT_DIR/config" \
 kubectl rollout restart daemonset/csi-driver-syncthing-node deployment/csi-driver-syncthing-csi-controller -n csi-syncthing
 kubectl rollout status daemonset/csi-driver-syncthing-node -n csi-syncthing --timeout=3m
 kubectl rollout status deployment/csi-driver-syncthing-csi-controller -n csi-syncthing --timeout=3m
+node_name="$(kubectl get nodes -l csi-sanity=true -o jsonpath='{.items[0].metadata.name}')"
+deadline=$((SECONDS + 120))
+until [[ "$(kubectl get syncthingnode "$node_name" -o jsonpath='{.status.ready}' 2>/dev/null || true)" == true ]]; do
+  if (( SECONDS >= deadline )); then echo "SyncthingNode $node_name did not become ready" >&2; exit 1; fi
+  sleep 2
+done
 kubectl delete pod csi-sanity -n csi-syncthing --ignore-not-found
 kubectl apply -f "$ROOT_DIR/integration-tests/csi-sanity/pod.yaml"
 deadline=$((SECONDS + 900))

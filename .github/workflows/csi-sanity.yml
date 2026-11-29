@@ -34,6 +34,14 @@ jobs:
       - name: Run csi-sanity
         run: make csi-sanity
 
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: csi-sanity-diagnostics
+          path: artifacts/csi-sanity/
+          if-no-files-found: ignore
+
       - name: Delete Kind cluster
         if: always()
         run: make csi-sanity-clean

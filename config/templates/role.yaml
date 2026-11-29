@@ -28,13 +28,13 @@ rules:
     resources: [volumeattachments/status]
     verbs: [get, update, patch]
   - apiGroups: [syncthing-storage.sorend.github.com]
-    resources: [syncthingnodes, syncthingvolumes]
+    resources: [syncthingnodes, syncthingvolumes, syncthingpeers]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [syncthing-storage.sorend.github.com]
-    resources: [syncthingnodes/status, syncthingvolumes/status]
+    resources: [syncthingnodes/status, syncthingvolumes/status, syncthingpeers/status]
     verbs: [get, update, patch]
   - apiGroups: [syncthing-storage.sorend.github.com]
-    resources: [syncthingvolumes/finalizers]
+    resources: [syncthingvolumes/finalizers, syncthingpeers/finalizers]
     verbs: [update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -45,6 +45,30 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: csi-driver-syncthing-manager
+subjects:
+  - kind: ServiceAccount
+    name: csi-driver-syncthing-controller
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: csi-driver-syncthing-peer-credentials
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: csi-driver-syncthing-peer-credentials
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: csi-driver-syncthing-peer-credentials
 subjects:
   - kind: ServiceAccount
     name: csi-driver-syncthing-controller
