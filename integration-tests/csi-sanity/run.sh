@@ -26,6 +26,12 @@ helm upgrade --install csi-driver-syncthing "$ROOT_DIR/config" \
 kubectl rollout restart daemonset/csi-driver-syncthing-node deployment/csi-driver-syncthing-csi-controller -n csi-syncthing
 kubectl rollout status daemonset/csi-driver-syncthing-node -n csi-syncthing --timeout=3m
 kubectl rollout status deployment/csi-driver-syncthing-csi-controller -n csi-syncthing --timeout=3m
+node_name="$(kubectl get nodes -l csi-sanity=true -o jsonpath='{.items[0].metadata.name}')"
+deadline=$((SECONDS + 120))
+until [[ "$(kubectl get syncthingnode "$node_name" -o jsonpath='{.status.ready}' 2>/dev/null || true)" == true ]]; do
+  if (( SECONDS >= deadline )); then echo "SyncthingNode $node_name did not become ready" >&2; exit 1; fi
+  sleep 2
+done
 kubectl delete pod csi-sanity -n csi-syncthing --ignore-not-found
 kubectl apply -f "$ROOT_DIR/integration-tests/csi-sanity/pod.yaml"
 deadline=$((SECONDS + 900))
