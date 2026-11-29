@@ -11,6 +11,12 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   replicas: 1
+  {{- if .Values.csiSanity.enabled }}
+  # Test controllers share a hostPath socket; never run two socket owners.
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: csi-driver-syncthing-csi-controller
