@@ -40,7 +40,7 @@ spec:
         - name: csi-provisioner
           image: "{{ .Values.images.csiProvisioner.repository }}:{{ .Values.images.csiProvisioner.tag }}"
           imagePullPolicy: {{ .Values.images.csiProvisioner.pullPolicy }}
-          args: ["--csi-address=$(ADDRESS)", "--leader-election=true", "--timeout=60s", "--http-endpoint=:9809"]
+          args: ["--csi-address=$(ADDRESS)", "--leader-election=true", "--extra-create-metadata", "--timeout=60s", "--http-endpoint=:9809"]
           securityContext:
             runAsUser: 65532
             runAsGroup: 65532
@@ -100,6 +100,10 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["--leader-elect", "--csi-endpoint=unix:///csi/{{ if .Values.csiSanity.enabled }}controller.sock{{ else }}csi.sock{{ end }}", "--metrics-bind-address=0"]
           env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
             - name: CSI_ENDPOINT
               value: /csi/{{ if .Values.csiSanity.enabled }}controller.sock{{ else }}csi.sock{{ end }}
           securityContext:

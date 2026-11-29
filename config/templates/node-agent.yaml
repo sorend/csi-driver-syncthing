@@ -18,6 +18,9 @@ rules:
   - apiGroups: [syncthing-storage.sorend.github.com]
     resources: [syncthingnodes/status, syncthingvolumes/status]
     verbs: [get, update, patch]
+  - apiGroups: [syncthing-storage.sorend.github.com]
+    resources: [syncthingpeers]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

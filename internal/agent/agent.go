@@ -19,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -113,7 +114,15 @@ func (a *Agent) Reconcile(ctx context.Context) error {
 	for _, node := range nodes.Items {
 		knownNodes[node.Name] = node
 	}
+	folderCounts := make(map[string]int, len(volumes.Items))
+	for _, volume := range volumes.Items {
+		folderCounts[volume.Spec.FolderID]++
+	}
 	for i := range volumes.Items {
+		if folderCounts[volumes.Items[i].Spec.FolderID] > 1 {
+			fmt.Fprintf(os.Stderr, "refusing conflicting volume folder ID %q\n", volumes.Items[i].Spec.FolderID)
+			continue
+		}
 		if err := a.reconcileVolume(ctx, status.MyID, &volumes.Items[i], knownNodes); err != nil {
 			fmt.Fprintf(os.Stderr, "reconcile volume %q: %v\n", volumes.Items[i].Name, err)
 		}
@@ -202,17 +211,21 @@ func (a *Agent) reconcileOrphanFolders(ctx context.Context, volumes []storagev1a
 		if _, ok := known[folder.ID]; ok {
 			continue
 		}
-		mounted, err := a.hasPublishedMount(folder.ID)
+		handle := strings.TrimPrefix(folder.Label, "syncthing-volume:")
+		if len(handle) > 63 || !volumeHandlePattern.MatchString(handle) || filepath.Clean(folder.Path) != filepath.Join(a.VolumesDir, handle) {
+			continue
+		}
+		mounted, err := a.hasPublishedMount(handle)
 		if err != nil {
 			return err
 		}
-		if mounted {
+		if mounted || hasMountedChild("/var/lib/kubelet/pods", handle) {
 			continue
 		}
 		if err := a.Syncthing.RemoveFolder(ctx, folder.ID); err != nil {
 			return fmt.Errorf("remove orphaned Syncthing folder %q: %w", folder.ID, err)
 		}
-		if err := os.RemoveAll(filepath.Join(a.VolumesDir, folder.ID)); err != nil {
+		if err := os.RemoveAll(filepath.Join(a.VolumesDir, handle)); err != nil {
 			return fmt.Errorf("remove orphaned volume directory %q: %w", folder.ID, err)
 		}
 	}
@@ -329,6 +342,9 @@ func (a *Agent) publishNode(ctx context.Context, deviceID string) error {
 }
 
 func (a *Agent) reconcileVolume(ctx context.Context, localID string, volume *storagev1alpha1.SyncthingVolume, nodes map[string]storagev1alpha1.SyncthingNode) error {
+	if volume.Spec.External != nil {
+		return a.reconcileExternalReplica(ctx, localID, volume, nodes)
+	}
 	desired := false
 	for _, replica := range volume.Spec.DesiredReplicas {
 		if replica.NodeName == a.NodeName {
@@ -465,7 +481,7 @@ func (a *Agent) reconcileVolume(ctx context.Context, localID string, volume *sto
 		}
 		return a.publishReplica(ctx, volume, storagev1alpha1.ReplicaStatus{NodeName: a.NodeName, State: "Cached"})
 	}
-	if err := os.MkdirAll(path, 0777); err != nil {
+	if err := createLocalVolumeDirectory(path); err != nil {
 		return fmt.Errorf("create local folder path: %w", err)
 	}
 	if info, err := os.Stat(filepath.Join(path, ".syncthing-volume")); err == nil && info.IsDir() {
@@ -577,6 +593,11 @@ func (a *Agent) removeLocalReplica(ctx context.Context, localID string, volume *
 	} else if mounted || hasMountedChild("/var/lib/kubelet/pods", volume.Spec.VolumeHandle) {
 		return fmt.Errorf("volume %q still has published mounts", volume.Name)
 	}
+	if volume.Spec.External != nil {
+		if err := a.publishReplica(ctx, volume, storagev1alpha1.ReplicaStatus{NodeName: a.NodeName, State: "Removing"}); err != nil {
+			return err
+		}
+	}
 	if err := a.Syncthing.RemoveFolder(ctx, volume.Spec.FolderID); err != nil {
 		return err
 	}
@@ -612,7 +633,7 @@ func (a *Agent) expireCachedReplica(ctx context.Context, localID string, volume 
 		}
 	}
 	current.Spec.DesiredReplicas = updated
-	if err := a.Client.Patch(ctx, current, client.MergeFrom(before)); err != nil {
+	if err := a.Client.Patch(ctx, current, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
 		return fmt.Errorf("remove expired cached replica: %w", err)
 	}
 	return nil
@@ -740,6 +761,10 @@ func (a *Agent) peerConnected(ctx context.Context, localID string, devices []Dev
 func (a *Agent) publishReplica(ctx context.Context, volume *storagev1alpha1.SyncthingVolume, replica storagev1alpha1.ReplicaStatus) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error { return a.publishReplicaOnce(ctx, volume, replica) })
+}
+
+func (a *Agent) publishReplicaOnce(ctx context.Context, volume *storagev1alpha1.SyncthingVolume, replica storagev1alpha1.ReplicaStatus) error {
 	current := &storagev1alpha1.SyncthingVolume{}
 	if err := a.Client.Get(ctx, types.NamespacedName{Name: volume.Name}, current); err != nil {
 		return err
@@ -799,7 +824,7 @@ func (a *Agent) publishReplica(ctx context.Context, volume *storagev1alpha1.Sync
 			break
 		}
 	}
-	if err := a.Client.Status().Patch(ctx, current, client.MergeFrom(before)); err != nil {
+	if err := a.Client.Status().Patch(ctx, current, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
 		return fmt.Errorf("publish replica status: %w", err)
 	}
 	return nil

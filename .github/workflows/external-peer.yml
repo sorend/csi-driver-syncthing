@@ -1,0 +1,50 @@
+name: External Syncthing peers
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      - name: Check formatting and generated code
+        run: |
+          make generate
+          make fmt
+          git diff --exit-code
+      - name: Run unit tests with the race detector
+        run: make test-race
+  external-peer-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - uses: azure/setup-kubectl@v5
+      - uses: helm/kind-action@v1.15.2
+        with:
+          install_only: true
+          version: v0.33.0
+      - name: Validate chart and test script
+        run: make lint
+      - name: Test against an off-cluster Syncthing daemon
+        run: make external-peer-e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: external-peer-diagnostics
+          path: artifacts/external-peer/
+          if-no-files-found: ignore
+      - name: Delete test cluster
+        if: always()
+        run: make external-peer-e2e-clean

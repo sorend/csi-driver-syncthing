@@ -49,10 +49,21 @@ type Completion struct {
 	NeedBytes   int64   `json:"needBytes"`
 	NeedItems   int64   `json:"needItems"`
 	GlobalBytes int64   `json:"globalBytes"`
+	GlobalItems int64   `json:"globalItems"`
+	NeedDeletes int64   `json:"needDeletes"`
+	RemoteState string  `json:"remoteState"`
+	Sequence    int64   `json:"sequence"`
 }
 
 type FolderStatus struct {
-	State string `json:"state"`
+	State            string `json:"state"`
+	Sequence         int64  `json:"sequence"`
+	NeedBytes        int64  `json:"needBytes"`
+	NeedTotalItems   int64  `json:"needTotalItems"`
+	PullErrors       int64  `json:"pullErrors"`
+	LocalFiles       int64  `json:"localFiles"`
+	LocalDirectories int64  `json:"localDirectories"`
+	LocalSymlinks    int64  `json:"localSymlinks"`
 }
 
 func (s *Syncthing) client() *http.Client {
@@ -86,11 +97,13 @@ func (s *Syncthing) request(ctx context.Context, method, path string, input, out
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		content, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		// A remote daemon or proxy may echo credentials in its error body.
+		// Never include that untrusted body in logs or Kubernetes status.
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		if response.StatusCode == http.StatusNotFound {
 			return ErrNotFound
 		}
-		return fmt.Errorf("Syncthing API %s %s returned %s: %s", method, path, response.Status, strings.TrimSpace(string(content)))
+		return fmt.Errorf("Syncthing API %s %s returned %s", method, path, response.Status)
 	}
 	if output != nil {
 		return json.NewDecoder(response.Body).Decode(output)
@@ -198,6 +211,40 @@ func (s *Syncthing) Completion(ctx context.Context, folderID string) (Completion
 	var completion Completion
 	err := s.request(ctx, http.MethodGet, "/rest/db/completion?folder="+url.QueryEscape(folderID), nil, &completion)
 	return completion, err
+}
+
+func (s *Syncthing) DeviceCompletion(ctx context.Context, folderID, deviceID string) (Completion, error) {
+	var completion Completion
+	err := s.request(ctx, http.MethodGet, "/rest/db/completion?folder="+url.QueryEscape(folderID)+"&device="+url.QueryEscape(deviceID), nil, &completion)
+	return completion, err
+}
+
+func (s *Syncthing) Scan(ctx context.Context, folderID string) error {
+	return s.request(ctx, http.MethodPost, "/rest/db/scan?folder="+url.QueryEscape(folderID), nil, nil)
+}
+
+// FolderConfig retains all fields, including unknown Syncthing-version fields.
+func (s *Syncthing) FolderConfig(ctx context.Context, id string) (map[string]any, error) {
+	var folder map[string]any
+	err := s.request(ctx, http.MethodGet, "/rest/config/folders/"+url.PathEscape(id), nil, &folder)
+	return folder, err
+}
+
+func (s *Syncthing) UpdateFolderConfig(ctx context.Context, id string, folder map[string]any) error {
+	return s.request(ctx, http.MethodPut, "/rest/config/folders/"+url.PathEscape(id), folder, nil)
+}
+
+// AddDevice preserves pre-existing external device settings and addresses.
+func (s *Syncthing) AddDevice(ctx context.Context, device Device) error {
+	var existing map[string]any
+	err := s.request(ctx, http.MethodGet, "/rest/config/devices/"+url.PathEscape(device.DeviceID), nil, &existing)
+	if err == nil {
+		return nil
+	}
+	if err != ErrNotFound {
+		return err
+	}
+	return s.request(ctx, http.MethodPost, "/rest/config/devices", device, nil)
 }
 
 func (s *Syncthing) FolderStatus(ctx context.Context, folderID string) (FolderStatus, error) {

@@ -1,3 +1,5 @@
+// +kubebuilder:object:generate=true
+// +groupName=syncthing-storage.sorend.github.com
 package v1alpha1
 
 import (
