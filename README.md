@@ -105,3 +105,16 @@ The workflow pins Kubernetes test and Kind node images to `v1.34.0`, installs th
 The **Kubernetes storage e2e** GitHub Actions workflow runs this suite on pushes and pull requests and uploads reports and failure diagnostics.
 
 The separate **Kubernetes storage e2e full suite** workflow selects all upstream external storage tests for this driver, excluding feature-tagged and disruptive tests. Run it locally with `make kubernetes-storage-e2e-full`; its reports are written to `artifacts/kubernetes-storage-e2e-full/`. The full-suite CI workflow also supports manual runs through GitHub Actions.
+
+## Release and upgrade
+
+After merging validated changes, `make release RELEASE_TAG=v0.1.0` tags the fetched `main` commit and starts the existing image/release workflow. Choose an unused semantic-version tag and wait for the workflow to publish both architectures before deployment.
+
+For an existing installation, preserve its overrides while picking up new chart defaults and pinning the released image:
+
+```sh
+kubectl apply -f config/crds/
+make helm-upgrade-install HELM_ARGS='--reset-then-reuse-values --set image.tag=v0.1.0'
+```
+
+Use `HELM_ARGS` to supply an explicit `--kube-context` when needed. Helm does not upgrade existing CRDs automatically; review the CRD changes before applying them to a live cluster.
