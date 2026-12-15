@@ -27,6 +27,16 @@ jobs:
   external-peer-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: syncthing-1
+            image: syncthing/syncthing:1.29.2
+          - name: syncthing-2
+            image: syncthing/syncthing:2.2.0
+    env:
+      SYNCTHING_IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
@@ -42,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: external-peer-diagnostics
+          name: external-peer-diagnostics-${{ matrix.name }}
           path: artifacts/external-peer/
           if-no-files-found: ignore
       - name: Delete test cluster

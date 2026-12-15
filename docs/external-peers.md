@@ -1,6 +1,6 @@
 # External Syncthing volumes
 
-An external instance can maintain a persistent copy of a PVC or supply an existing folder to import. Pods still mount synchronized **node-local copies**, not a remote filesystem. Replication remains asynchronous; RWO does not prevent someone editing the external folder concurrently.
+An external instance can maintain a persistent copy of a PVC or supply an existing folder to import. Syncthing 1.x and 2.x daemons are both supported; their REST configuration endpoints are compatible with the driver. Pods still mount synchronized **node-local copies**, not a remote filesystem. Replication remains asynchronous; RWO does not prevent someone editing the external folder concurrently.
 
 ## Register and authenticate a peer
 

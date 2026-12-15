@@ -291,6 +291,8 @@ Recommended host paths:
 
 Syncthing's own database, certificate, private key, and configuration MUST NOT reside inside a Syncthing-managed volume.
 
+The bundled daemon runs Syncthing 2.x with `--db-delete-retention-interval=0` to retain deleted-item metadata like Syncthing 1.x. On a database major-version change, a node init container wipes only `/var/lib/csi-syncthing/syncthing/data` and records the new major version in `/var/lib/csi-syncthing/syncthing/syncthing-db-major`. Configuration, device identity, and volume data are preserved, and the node performs a full rescan to rebuild the index.
+
 ---
 
 ## 5.5 External backup peer
@@ -833,8 +835,8 @@ References:
 - https://docs.syncthing.net/rest/config
 - https://docs.syncthing.net/dev/rest.html
 - https://docs.syncthing.net/rest/system-status-get
-- https://docs.syncthing.net/v1.29.6/rest/db-completion-get.html
-- https://docs.syncthing.net/v1.30.0/rest/db-status-get.html
+- https://docs.syncthing.net/rest/db-completion-get.html
+- https://docs.syncthing.net/rest/db-status-get.html
 
 ---
 
@@ -2065,8 +2067,8 @@ Syncthing:
 - REST API: https://docs.syncthing.net/dev/rest.html
 - Config endpoints: https://docs.syncthing.net/rest/config
 - System status: https://docs.syncthing.net/rest/system-status-get
-- Database completion: https://docs.syncthing.net/v1.29.6/rest/db-completion-get.html
-- Database/folder status: https://docs.syncthing.net/v1.30.0/rest/db-status-get.html
+- Database completion: https://docs.syncthing.net/rest/db-completion-get.html
+- Database/folder status: https://docs.syncthing.net/rest/db-status-get.html
 - Configuration and folder types: https://docs.syncthing.net/users/config.html
 
 ---

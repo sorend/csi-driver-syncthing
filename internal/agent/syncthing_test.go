@@ -37,6 +37,49 @@ func TestEnsureFolderUpdatesGranularConfig(t *testing.T) {
 	}
 }
 
+func TestEnsureFolderPreservesSyncthingTwoConfig(t *testing.T) {
+	var updated map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{
+				"id": "folder",
+				"label": "old",
+				"path": "/data/old",
+				"type": "sendreceive",
+				"devices": [{"deviceID": "local"}],
+				"group": "workloads",
+				"filesystemType": "basic",
+				"blockIndexing": true,
+				"versioning": {"type": "simple", "params": {"keep": "3"}}
+			}`))
+		case http.MethodPut:
+			if err := json.NewDecoder(r.Body).Decode(&updated); err != nil {
+				t.Errorf("decode folder update: %v", err)
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	client := &Syncthing{BaseURL: server.URL}
+	err := client.EnsureFolder(context.Background(), Folder{ID: "folder", Label: "syncthing-volume:test", Path: "/data/folder", Type: "sendreceive", Devices: []FolderDevice{{DeviceID: "local"}, {DeviceID: "peer"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated["group"] != "workloads" || updated["filesystemType"] != "basic" || updated["blockIndexing"] != true {
+		t.Errorf("Syncthing 2.x fields were dropped: %+v", updated)
+	}
+	versioning, ok := updated["versioning"].(map[string]any)
+	if !ok || versioning["type"] != "simple" {
+		t.Errorf("versioning configuration changed: %+v", updated["versioning"])
+	}
+	if updated["path"] != "/data/folder" || updated["label"] != "syncthing-volume:test" {
+		t.Errorf("managed fields were not updated: %+v", updated)
+	}
+}
+
 func TestParseCompletionClamps(t *testing.T) {
 	for _, test := range []struct {
 		input float64
