@@ -63,13 +63,10 @@ install_driver() {
 }
 
 docker build --target manager -t "$IMAGE" "$ROOT_DIR"
-docker pull "syncthing/syncthing:${OLD_VERSION}"
-docker pull "syncthing/syncthing:${NEW_VERSION}"
 if ! kind get clusters | grep -Fxq "$CLUSTER_NAME"; then
   kind create cluster --name "$CLUSTER_NAME" --image kindest/node:v1.34.0 --config "$ROOT_DIR/integration-tests/syncthing-upgrade/kind.yaml" --wait 5m
 fi
 kind load docker-image "$IMAGE" --name "$CLUSTER_NAME"
-kind load docker-image "syncthing/syncthing:${OLD_VERSION}" "syncthing/syncthing:${NEW_VERSION}" --name "$CLUSTER_NAME"
 
 k apply -f "$ROOT_DIR/config/crds/"
 install_driver "$OLD_VERSION"
