@@ -54,12 +54,15 @@ syncthing_exec() {
   pod="$(node_pod)"
   k exec -n csi-syncthing "$pod" -c syncthing -- "$@"
 }
+syncthing_healthy() {
+  syncthing_exec curl --fail --silent --show-error http://127.0.0.1:8384/rest/noauth/health >/dev/null 2>&1
+}
 install_driver() {
   local version="$1"
   helm upgrade --install csi-driver-syncthing "$ROOT_DIR/config" --kube-context "kind-${CLUSTER_NAME}" \
     --namespace csi-syncthing --create-namespace \
     --set image.repository=csi-driver-syncthing --set image.tag=syncthing-upgrade --set image.pullPolicy=IfNotPresent \
-    --set storageClass.initialSync=none --set "images.syncthing.tag=${version}"
+    --set storageClass.initialSync=wait --set "images.syncthing.tag=${version}"
 }
 
 docker build --target manager -t "$IMAGE" "$ROOT_DIR"
@@ -122,10 +125,10 @@ wait_until "Syncthing ${NEW_VERSION} node readiness" node_ready "$NEW_VERSION"
 
 # The old index is wiped once; identity, configuration, and synchronized data survive.
 [[ "$(syncthing_exec cat /var/syncthing/syncthing-db-major)" == "$NEW_MAJOR" ]]
-if syncthing_exec test -e /var/syncthing/data/upgrade-wipe-sentinel; then
+[[ "$(syncthing_exec sh -c 'if [ -e /var/syncthing/data/upgrade-wipe-sentinel ]; then echo present; else echo absent; fi')" == absent ]] || {
   echo "Old Syncthing index data was not wiped on major upgrade" >&2
   exit 1
-fi
+}
 syncthing_exec test -f /var/syncthing/config/cert.pem
 syncthing_exec test -f /var/syncthing/config/config.xml
 [[ "$(k get syncthingnode "$NODE" -o jsonpath='{.status.observedDeviceID}')" == "$OLD_DEVICE_ID" ]]
@@ -137,13 +140,14 @@ syncthing_exec curl --fail --silent --show-error -H "X-API-Key: ${API_KEY}" \
   "http://127.0.0.1:8384/rest/config/folders/${FOLDER_ID}" | grep -F "/var/lib/csi-syncthing/volumes/${FOLDER_ID}" >/dev/null
 syncthing_exec curl --fail --silent --show-error -X POST -H "X-API-Key: ${API_KEY}" \
   "http://127.0.0.1:8384/rest/db/scan?folder=${FOLDER_ID}" >/dev/null
-folder_idle() {
+folder_scanned() {
   local status
   status="$(syncthing_exec curl --fail --silent --show-error -H "X-API-Key: ${API_KEY}" \
     "http://127.0.0.1:8384/rest/db/status?folder=${FOLDER_ID}")"
-  [[ "$status" == *'"state":"idle"'* ]]
+  grep -Eq '"state"[[:space:]]*:[[:space:]]*"idle"' <<<"$status" &&
+    grep -Eq '"localFiles"[[:space:]]*:[[:space:]]*[1-9][0-9]*' <<<"$status"
 }
-wait_until "post-upgrade Syncthing rescan" folder_idle
+wait_until "post-upgrade Syncthing rescan" folder_scanned
 
 # Restarting Syncthing 2.x must keep the rebuilt index when the marker matches.
 syncthing_exec touch /var/syncthing/data/restart-sentinel
@@ -152,6 +156,7 @@ pod_replaced() { [[ "$(node_pod)" != "$OLD_POD" ]]; }
 k delete pod -n csi-syncthing "$OLD_POD" --wait=true
 wait_until "Syncthing pod replacement" pod_replaced
 k rollout status daemonset/csi-driver-syncthing-node -n csi-syncthing --timeout=5m
+wait_until "Syncthing API after restart" syncthing_healthy
 wait_until "Syncthing ${NEW_VERSION} node readiness after restart" node_ready "$NEW_VERSION"
 [[ "$(syncthing_exec cat /var/syncthing/syncthing-db-major)" == "$NEW_MAJOR" ]]
 syncthing_exec test -e /var/syncthing/data/restart-sentinel
