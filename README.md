@@ -16,6 +16,14 @@ The chart installs the controller, node components, CRDs, and `syncthing` Storag
 
 The worker nodes need persistent writable `/var/lib/csi-syncthing` storage, Linux mount propagation, and TCP/UDP port 22000 open between Syncthing peers. The node CSI plugin and mount setup helper require privileged access. The Syncthing GUI listens only on loopback; the node agent reads its API key from Syncthing's local config.
 
+### Syncthing 2.x upgrade
+
+The chart deploys Syncthing `2.2.0`. Syncthing 2.x changes the index database format; the node init container intentionally does not migrate the old database. It records the database major version in `/var/lib/csi-syncthing/syncthing/syncthing-db-major` and, when that version changes, wipes only `/var/lib/csi-syncthing/syncthing/data`. Syncthing's configuration and device identity under `/var/lib/csi-syncthing/syncthing/config` and synchronized data under `/var/lib/csi-syncthing/volumes` are preserved. Each node rebuilds its index with a full rescan on first start.
+
+Back up `/var/lib/csi-syncthing/syncthing/config` on every node before changing the Syncthing major version. Syncthing 2.x rewrites `config.xml` in a newer schema that 1.x cannot read, so rolling back to a 1.x image also requires restoring that configuration directory; the init container automatically wipes the newer index when the configured image major version changes back.
+
+The bundled daemon runs with `--db-delete-retention-interval=0` to preserve Syncthing 1.x behavior of retaining deleted-item metadata indefinitely. External Syncthing peers are configured independently and may run Syncthing 1.x or 2.x.
+
 ## Configure
 
 The default `syncthing` StorageClass uses `WaitForFirstConsumer`, waits for initial synchronization, and requests a 24-hour replica retention period. Create a PVC:

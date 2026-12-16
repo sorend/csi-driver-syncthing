@@ -1,3 +1,4 @@
+{{- $syncthingMajor := int (index (splitList "." .Values.images.syncthing.tag) 0) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -184,7 +185,26 @@ spec:
         - name: prepare-storage
           image: "{{ .Values.images.storagePrep.repository }}:{{ .Values.images.storagePrep.tag }}"
           imagePullPolicy: {{ .Values.images.storagePrep.pullPolicy }}
-          command: ["sh", "-c", "mkdir -p /state/config /state/data /volumes/.ownership && chown 1000:1000 /state /state/config /state/data /volumes /volumes/.ownership && chown 65532:65532 /mounts && chmod 2775 /volumes /volumes/.ownership /mounts"]
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /state/config /state/data /volumes/.ownership
+              chown 1000:1000 /state /state/config /state/data /volumes /volumes/.ownership
+              chown 65532:65532 /mounts
+              chmod 2775 /volumes /volumes/.ownership /mounts
+              # Syncthing 2.x changes the index database format. Wipe the old
+              # index once per database major version instead of migrating it.
+              target_db_major="{{ $syncthingMajor }}"
+              marker=/state/syncthing-db-major
+              current_db_major=""
+              if [ -f "$marker" ]; then current_db_major="$(cat "$marker")"; fi
+              if [ "$current_db_major" != "$target_db_major" ]; then
+                find /state/data -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+                printf '%s' "$target_db_major" > "$marker"
+              fi
+              chown 1000:1000 /state "$marker"
           volumeMounts:
             - name: state
               mountPath: /state
@@ -196,7 +216,12 @@ spec:
         - name: syncthing
           image: "{{ .Values.images.syncthing.repository }}:{{ .Values.images.syncthing.tag }}"
           imagePullPolicy: {{ .Values.images.syncthing.pullPolicy }}
-          args: ["--config=/var/syncthing/config", "--data=/var/syncthing/data"]
+          args:
+            - --config=/var/syncthing/config
+            - --data=/var/syncthing/data
+            {{- if ge $syncthingMajor 2 }}
+            - --db-delete-retention-interval=0
+            {{- end }}
           env:
             - name: HOME
               value: /var/syncthing
@@ -204,8 +229,10 @@ spec:
               value: ""
             - name: STGUIADDRESS
               value: 127.0.0.1:8384
+            {{- if lt $syncthingMajor 2 }}
             - name: STNODEFAULTFOLDER
               value: "true"
+            {{- end }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000

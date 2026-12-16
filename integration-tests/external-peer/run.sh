@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CLUSTER_NAME="${KIND_CLUSTER_NAME:-syncthing-peer-e2e}"
 PEER_CONTAINER="${CLUSTER_NAME}-external"
 IMAGE="csi-driver-syncthing:external-peer-e2e"
-SYNCTHING_IMAGE="syncthing/syncthing:1.29.2"
+SYNCTHING_IMAGE="${SYNCTHING_IMAGE:-syncthing/syncthing:2.2.0}"
 ARTIFACTS="${ROOT_DIR}/artifacts/external-peer"
 NAMESPACE="external-peer-e2e"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/syncthing-peer-e2e.XXXXXX")"
@@ -59,14 +59,17 @@ k create namespace "$NAMESPACE" --dry-run=client -o yaml | k apply -f -
 
 API_KEY="$(openssl rand -hex 24)"
 docker run -d --rm --name "$PEER_CONTAINER" --network kind \
-  -e STGUIADDRESS=http://0.0.0.0:8384 -e STGUIAPIKEY="$API_KEY" -e STNODEFAULTFOLDER=true "$SYNCTHING_IMAGE" >/dev/null
+  -e STGUIADDRESS=http://0.0.0.0:8384 -e STGUIAPIKEY="$API_KEY" "$SYNCTHING_IMAGE" >/dev/null
 PEER_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PEER_CONTAINER")"
 api() { curl --fail --silent --show-error --connect-timeout 3 --max-time 30 -H "X-API-Key: ${API_KEY}" "http://${PEER_IP}:8384/rest/$1" "${@:2}"; }
 wait_until "external daemon startup" api system/status >"$TMP_DIR/identity.json"
 DEVICE_ID="$(jq -r .myID "$TMP_DIR/identity.json")"
 docker exec -u 1000:1000 "$PEER_CONTAINER" sh -c 'mkdir -p /var/syncthing/documents /var/syncthing/empty /var/syncthing/managed; echo existing-data > /var/syncthing/documents/hello.txt; echo removable > /var/syncthing/documents/remove-me.txt'
 docker exec -u 1000:1000 "$PEER_CONTAINER" syncthing generate --home=/var/syncthing/foreign >/dev/null
-FOREIGN_ID="$(docker exec -u 1000:1000 "$PEER_CONTAINER" syncthing serve --device-id --home=/var/syncthing/foreign)"
+foreign_device_id() {
+  docker exec -u 1000:1000 "$PEER_CONTAINER" sh -c 'syncthing device-id --home=/var/syncthing/foreign 2>/dev/null || syncthing serve --device-id --home=/var/syncthing/foreign'
+}
+FOREIGN_ID="$(foreign_device_id)"
 api config/devices -X POST -H 'Content-Type: application/json' -d "{\"deviceID\":\"$FOREIGN_ID\",\"name\":\"unrelated-device\",\"addresses\":[\"tcp://127.0.0.1:65500\"]}"
 api config/defaults/folder >"$TMP_DIR/default-folder.json"
 for folder in documents empty-share; do

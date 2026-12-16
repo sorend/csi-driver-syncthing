@@ -22,7 +22,7 @@ images:
     pullPolicy: IfNotPresent
   syncthing:
     repository: syncthing/syncthing
-    tag: 1.29.2
+    tag: 2.2.0
     pullPolicy: IfNotPresent
   livenessProbe:
     repository: registry.k8s.io/sig-storage/livenessprobe
